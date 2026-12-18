@@ -33,6 +33,10 @@ cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo test --workspace --all-features
 ```
 
+Keep Cargo's default incremental builds for local edits. If you use sccache,
+use version 0.21.0 or newer and configure the wrapper in your user Cargo
+configuration. The workspace normalizes target paths for cache reuse.
+
 For an on-demand dependency review, start with `cargo tree`. In a workspace,
 `cargo tree --workspace --depth workspace --edges normal` is one way to focus on
 dependencies between workspace crates. Choose the packages, features and targets

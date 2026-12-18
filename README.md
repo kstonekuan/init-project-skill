@@ -19,7 +19,7 @@ npx skills add kstonekuan/init-project-skill --skill init-typescript
 |-------|-------------|
 | `init-project` | Core orchestration — argument parsing, project layout, git init, shared files (.gitignore, AGENTS.md, CLAUDE.md, CONTRIBUTING.md) |
 | `init-typescript` | package.json, tsconfig.json, biome.json with strict settings |
-| `init-rust` | Cargo.toml with pedantic clippy lints, src/main.rs |
+| `init-rust` | Cargo.toml with pedantic Clippy lints, Linux mold settings, optional sccache path normalization, src/main.rs |
 | `init-python` | pyproject.toml with ruff and ty configuration |
 
 ## Usage

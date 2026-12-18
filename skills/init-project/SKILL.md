@@ -74,7 +74,7 @@ The `## Code Style & Philosophy` section at the bottom is always kept as-is.
 Use the companion skills to generate language-specific files:
 
 - **TypeScript** → use the `init-typescript` skill for TSRS type checking and Biome linting and formatting
-- **Rust** → use the `init-rust` skill
+- **Rust** → use the `init-rust` skill at the Cargo workspace root. Keep incremental compilation at Cargo’s profile defaults and include the optional sccache path setting. New projects must build without a compiler wrapper installed.
 - **Python** → use the `init-python` skill
 
 Place files in the appropriate directory (root for single-language, or the user-chosen subdirectory for multi-language).
