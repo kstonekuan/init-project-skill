@@ -10,7 +10,7 @@ Generate Rust tooling configuration files for a new project. This skill is used 
 ## Files to Generate
 
 1. Copy `assets/Cargo.toml` into the target directory and substitute `<project-or-subdirectory-name>` with the actual project (or subdirectory) name. It ships pedantic clippy lints plus tuned `dev`/`release` profiles (thin debug info; LTO + `codegen-units = 1` + `strip` + `panic = "abort"` for release). Profiles only take effect in a workspace-root manifest — if you're initialising a workspace *member*, move the two `[profile.*]` tables to the root `Cargo.toml`.
-2. Copy `assets/cargo-config.toml` to `.cargo/config.toml` at the project (or workspace) root. It wires **mold** as the linker on Linux targets (see below). Skip this file for a workspace member — a single `.cargo/config.toml` at the root covers the whole workspace.
+2. Copy `assets/cargo-config.toml` to `.cargo/config.toml` at the project (or workspace) root. It configures **mold** on Linux and normalizes target paths for optional sccache reuse. Skip this file for a workspace member — a single `.cargo/config.toml` at the root covers the whole workspace.
 
 3. Copy `assets/clippy.toml` to `clippy.toml` at the workspace root.
 
@@ -34,42 +34,37 @@ Shipped in `assets/cargo-config.toml`, scoped to `x86_64/aarch64-unknown-linux-g
 
 **macOS:** deliberately not configured. mold cannot link Mach-O (its macOS port `sold` was discontinued), and Apple's default linker (`ld-prime`, Xcode 15+) is already fast. Do **not** set a global `-fuse-ld=mold` — it will break native macOS builds. If you want a faster-than-default linker on older macOS, `lld` (`brew install llvm`, then `-fuse-ld=lld`) is the option, but on current Xcode the default is fine.
 
-### Compilation caching — sccache (configure machine-wide, not in the repo)
+### Incremental builds and shared caching
 
-sccache wraps `rustc` and caches compiled crates keyed on input hashes, giving cross-project reuse. Configure it in your **global** `~/.cargo/config.toml`, *not* the committed repo config — a repo-level `rustc-wrapper` forces every contributor to have sccache installed or their build breaks.
+Keep Cargo's profile defaults so local workspace edits use incremental compilation.
+Cargo resolves the template’s `SCCACHE_BASEDIRS` to the absolute path of the workspace’s `target/` directory.
+Preserve any existing `[env]` entries. Keep the compiler wrapper optional and
+leave credentials and machine paths out of the repository.
 
-Install: `brew install sccache` (macOS) / `apt-get install sccache` / `cargo install sccache`. Then in `~/.cargo/config.toml`:
+For developers who want caching, recommend sccache 0.21.0 or newer. Install
+with `cargo install sccache --version 0.21.0 --locked` or a verified release
+binary. Merge the following setting into the user's `~/.cargo/config.toml`
+when requested.
 
 ```toml
 [build]
 rustc-wrapper = "sccache"
 ```
 
-Verify with `sccache --show-stats`. By default it uses a local disk cache.
+Leave `build.incremental` unset. sccache passes incremental compilations to
+rustc and caches eligible dependencies. For ephemeral builders with a shared
+cache, benchmark `CARGO_INCREMENTAL=0` in that job. Use separate target
+directories per checkout. If overriding `CARGO_TARGET_DIR`, set
+`SCCACHE_BASEDIRS` to its absolute path. Keep source paths out of that list.
 
-**Shared remote cache (teams / CI / ephemeral build boxes):** point sccache at object storage so a warm cache is reused across machines. Set these in your shell env (read only when the sccache *server* starts — run `sccache --stop-server` after changing them):
+For a shared GCS cache, set `SCCACHE_GCS_BUCKET` and configure credentials
+outside the repository. Use `SCCACHE_GCS_RW_MODE=READ_WRITE` for trusted
+writers and read-only access for other clients. Restart the sccache server
+after changing its backend settings.
 
-```sh
-# GCS example (S3/Redis/memcached/Azure backends also supported)
-export SCCACHE_GCS_BUCKET=<your-bucket>
-export SCCACHE_GCS_RW_MODE=READ_WRITE   # default is READ_ONLY — nothing is cached without this!
-export SCCACHE_GCS_SERVICE_ACCOUNT=<sa-email>   # or SCCACHE_GCS_KEY_PATH
-```
-
-Gotchas worth knowing: the `READ_WRITE` line is the #1 thing people miss (default `READ_ONLY` silently caches nothing). Give the cache bucket a short object-lifecycle (e.g. 30-day delete) so it self-cleans.
-
-**Incremental-compilation tradeoff:** sccache cannot cache a rustc invocation that uses `-C incremental`. Cargo's `dev` profile enables incremental compilation for workspace members and path dependencies, while registry dependencies remain non-incremental and can still be cached when otherwise supported; the `CARGO_INCREMENTAL` environment variable is normally unset rather than implicitly set to `1`. Do not diagnose incremental compilation from the request count alone — check `sccache --show-stats` for the non-cacheable count and reasons because linker-producing crate types are also non-cacheable.
-
-Keep Cargo's default incremental behavior on a developer machine dominated by repeated edits to the same workspace: function-level reuse can beat sccache's whole-crate cache. On a build box dominated by clean builds, branch switches, multiple checkouts, or a shared remote cache, prefer cross-build reuse by disabling incremental compilation in the same user-global config as the wrapper:
-
-```toml
-# ~/.cargo/config.toml
-[build]
-rustc-wrapper = "sccache"
-incremental = false
-```
-
-This changes every local Cargo build for that user but does not modify repositories or CI configuration. Validate the choice against representative builds, then confirm that `Compile requests executed`, cache hits, and cache misses increase. For CI/Docker or a one-off clean build, set `CARGO_INCREMENTAL=0` in that environment instead of relying on a developer's global config.
+Check `sccache --show-stats` before and after a second clean checkout and
+measure a warm rebuild after an edit. Configure remote storage outside the
+repository. See the [sccache configuration guide](https://github.com/mozilla/sccache/blob/v0.21.0/docs/Configuration.md).
 
 ### Release/dev profiles (shipped in Cargo.toml)
 
